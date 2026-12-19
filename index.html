@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirCanvas AI — Turning Hand Gestures into Digital Writing</title>
+  <meta name="description" content="Air-draw with real-time hand gesture tracking, auto-beautify shapes, recognize handwriting to text, and solve math equations right in your browser." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="mode-dark">
+  <!-- Main Workspace Stage -->
+  <div id="app" class="app-shell">
+    <!-- Top Floating Header HUD -->
+    <header class="hud-top">
+      <div class="brand-cluster glass-pill">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">AirCanvas <span class="accent-gradient">AI</span></span>
+          <span class="brand-subtitle">Gesture → Digital Writing</span>
+        </div>
+      </div>
+
+      <!-- Live Gesture Status Pill -->
+      <div id="gesture-pill" class="gesture-pill glass-pill" role="status" aria-live="polite">
+        <span id="status-dot" class="status-dot dot-idle"></span>
+        <span id="gesture-label" class="gesture-label">Pointer Mode</span>
+        <span id="gesture-hint" class="gesture-hint">Draw with mouse or start camera</span>
+      </div>
+
+      <!-- Top Right Actions -->
+      <div class="top-actions">
+        <div class="surface-switcher glass-pill" role="group" aria-label="Canvas background">
+          <button class="seg-btn active" data-surface="dark" title="Dark Slate">Slate</button>
+          <button class="seg-btn" data-surface="grid" title="Dot Grid">Grid</button>
+          <button class="seg-btn" data-surface="white" title="Whiteboard">Paper</button>
+        </div>
+
+        <button id="btn-camera" class="icon-pill-btn glass-pill primary-outline" title="Toggle Webcam Hand Tracking (M)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+          </svg>
+          <span id="camera-btn-label">Start Camera</span>
+        </button>
+
+        <button id="btn-settings" class="icon-btn glass-pill" title="Settings" aria-label="Open Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+
+        <button id="btn-panel" class="icon-btn glass-pill active" title="Toggle AI & Gestures Panel" aria-label="Toggle Side Panel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+            <line x1="15" y1="3" x2="15" y2="21" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Layered Drawing Stage -->
+    <main id="stage" class="stage" aria-label="AirCanvas drawing stage">
+      <!-- Live mirrored webcam feed (hidden until enabled) -->
+      <video id="webcam" class="stage-layer webcam-layer" playsinline muted autoplay></video>
+      <!-- Subtle tint scrim over webcam for high ink contrast -->
+      <div id="video-scrim" class="stage-layer video-scrim"></div>
+      <!-- Background grid/pattern layer -->
+      <div class="stage-layer bg-pattern"></div>
+      <!-- Persistent vector-backed digital ink canvas -->
+      <canvas id="ink-canvas" class="stage-layer ink-canvas"></canvas>
+      <!-- Ephemeral cursor, skeleton landmarks & hold-progress ring canvas -->
+      <canvas id="overlay-canvas" class="stage-layer overlay-canvas"></canvas>
+
+      <!-- Subtle Empty-State Watermark -->
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">
+          <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 34c6-8 10-20 14-20s2 14 7 14 5-6 8-10" />
+            <circle cx="38" cy="12" r="2.5" />
+          </svg>
+        </div>
+        <h2>Write in the air or draw right here</h2>
+        <p>Click <strong>Start Camera</strong> for MediaPipe hand tracking, or sketch directly with your mouse / trackpad.</p>
+        <div class="quick-pills">
+          <span>☝️ Index = Draw</span>
+          <span>✌️ Peace = Hover</span>
+          <span>✋ Palm = Erase</span>
+          <span>✊ Fist = Clear</span>
+        </div>
+      </div>
+
+      <!-- Compact Webcam PIP badge when active -->
+      <div id="cam-status-chip" class="cam-status-chip hidden">
+        <span class="live-rec-dot"></span>
+        <span>Hand Tracking Live</span>
+        <span id="fps-counter" class="mono">-- fps</span>
+      </div>
+    </main>
+
+    <!-- Right Collapsible AI & Gesture Drawer -->
+    <aside id="side-panel" class="side-panel glass-panel" aria-label="AI Recognition and Gesture Guide">
+      <div class="panel-tabs" role="tablist">
+        <button class="panel-tab active" role="tab" data-tab="ai" aria-selected="true">AI Output</button>
+        <button class="panel-tab" role="tab" data-tab="gestures" aria-selected="false">Gestures</button>
+      </div>
+
+      <!-- AI Output Tab -->
+      <section id="tab-ai" class="tab-content active" role="tabpanel">
+        <div class="ai-actions-row">
+          <button id="btn-recognize" class="btn-primary full-width">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7V4h3" /><path d="M20 7V4h-3" /><path d="M4 17v3h3" /><path d="M20 17v3h-3" />
+              <line x1="7" y1="12" x2="17" y2="12" />
+            </svg>
+            <span>Convert to Text</span>
+          </button>
+          <button id="btn-beautify" class="btn-secondary" title="Snap drawn shapes to clean geometry (B)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Engine Indicator & Progress -->
+        <div class="engine-bar">
+          <span id="ocr-engine-badge" class="badge">Local OCR · Tesseract</span>
+          <span id="stroke-count" class="muted mono">0 strokes</span>
+        </div>
+
+        <div id="ocr-progress-wrap" class="progress-wrap hidden">
+          <div class="progress-track">
+            <div id="ocr-progress-fill" class="progress-fill"></div>
+          </div>
+          <span id="ocr-progress-text" class="progress-text">Initializing OCR...</span>
+        </div>
+
+        <!-- Recognized Text Output Card -->
+        <div class="output-card">
+          <div class="output-card-header">
+            <span class="card-label">Recognized Writing</span>
+            <div class="card-mini-actions">
+              <button id="btn-copy-text" class="mini-btn" title="Copy text">Copy</button>
+              <button id="btn-download-txt" class="mini-btn" title="Download as .txt">.txt</button>
+              <button id="btn-clear-text" class="mini-btn" title="Clear output">Clear</button>
+            </div>
+          </div>
+          <textarea id="recognized-text" class="output-textarea" placeholder="Write words, notes, or math equations on the canvas, then click Convert to Text (or hold a 👍 thumbs up)."></textarea>
+        </div>
+
+        <!-- Math Evaluation Card -->
+        <div id="math-card" class="math-card hidden">
+          <div class="math-label">Solved Expression</div>
+          <div class="math-result-row">
+            <span id="math-expr" class="mono math-expr"></span>
+            <span class="math-eq">=</span>
+            <span id="math-ans" class="mono math-ans"></span>
+          </div>
+        </div>
+
+        <!-- AI History Notes -->
+        <div class="history-section">
+          <div class="output-card-header">
+            <span class="card-label">Recent Captures</span>
+            <span id="history-count" class="muted mono">0</span>
+          </div>
+          <div id="capture-history" class="capture-history">
+            <p class="empty-history">No captures yet. Converted text snapshots appear here.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Gesture Reference Tab -->
+      <section id="tab-gestures" class="tab-content" role="tabpanel">
+        <p class="panel-intro">Hold your hand 30–60 cm from the webcam with good front lighting for the smoothest tracking.</p>
+        <ul class="gesture-list">
+          <li class="gesture-item" data-gesture-card="draw">
+            <span class="g-emoji">☝️</span>
+            <div class="g-info">
+              <strong>Draw / Write</strong>
+              <span>Index finger extended only</span>
+            </div>
+            <span class="g-tag tag-cyan">DRAW</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="hover">
+            <span class="g-emoji">✌️</span>
+            <div class="g-info">
+              <strong>Hover / Pen Up</strong>
+              <span>Index + middle fingers up</span>
+            </div>
+            <span class="g-tag tag-indigo">HOVER</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="erase">
+            <span class="g-emoji">✋</span>
+            <div class="g-info">
+              <strong>Eraser</strong>
+              <span>Open palm (4–5 fingers)</span>
+            </div>
+            <span class="g-tag tag-amber">ERASE</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="clear">
+            <span class="g-emoji">✊</span>
+            <div class="g-info">
+              <strong>Clear Canvas</strong>
+              <span>Closed fist (hold 1.1s)</span>
+            </div>
+            <span class="g-tag tag-rose">CLEAR</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="recognize">
+            <span class="g-emoji">👍</span>
+            <div class="g-info">
+              <strong>Convert to Text</strong>
+              <span>Thumbs up (hold 0.9s)</span>
+            </div>
+            <span class="g-tag tag-emerald">AI OCR</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="undo">
+            <span class="g-emoji">3️⃣</span>
+            <div class="g-info">
+              <strong>Undo Stroke</strong>
+              <span>Index, middle &amp; ring up (hold 0.55s)</span>
+            </div>
+            <span class="g-tag tag-sky">UNDO</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="redo">
+            <span class="g-emoji">👌</span>
+            <div class="g-info">
+              <strong>Redo Stroke</strong>
+              <span>Thumb + index pinch (hold 0.55s)</span>
+            </div>
+            <span class="g-tag tag-violet">REDO</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="laser">
+            <span class="g-emoji">🤙</span>
+            <div class="g-info">
+              <strong>Laser Pointer Mode</strong>
+              <span>Pinky + thumb extended (hold 0.5s)</span>
+            </div>
+            <span class="g-tag tag-pink">LASER</span>
+          </li>
+          <li class="gesture-item" data-gesture-card="theme">
+            <span class="g-emoji">👎</span>
+            <div class="g-info">
+              <strong>Change Background</strong>
+              <span>Thumbs down (hold 0.75s)</span>
+            </div>
+            <span class="g-tag tag-orange">THEME</span>
+          </li>
+        </ul>
+
+        <div class="shortcuts-box">
+          <div class="card-label">Keyboard Shortcuts</div>
+          <div class="shortcut-grid">
+            <span><kbd>P</kbd> Pen</span>
+            <span><kbd>E</kbd> Eraser</span>
+            <span><kbd>L</kbd> Laser</span>
+            <span><kbd>B</kbd> Beautify</span>
+            <span><kbd>R</kbd> Recognize</span>
+            <span><kbd>C</kbd> Clear</span>
+            <span><kbd>Ctrl+Z</kbd> Undo</span>
+            <span><kbd>Ctrl+Y</kbd> Redo</span>
+            <span><kbd>M</kbd> Camera</span>
+            <span><kbd>S</kbd> Export PNG</span>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Bottom Floating Creative Dock -->
+    <nav class="dock glass-panel" aria-label="Drawing tools">
+      <!-- Tools -->
+      <div class="dock-group">
+        <button class="dock-btn active" data-tool="pen" title="Pen (P)" aria-label="Pen Tool">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19l7-7 3 3-7 7-3-3z" />
+            <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+            <path d="M2 2l7.586 7.586" />
+          </svg>
+        </button>
+        <button class="dock-btn" data-tool="eraser" title="Eraser (E)" aria-label="Eraser Tool">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 20H7L3 16c-.8-.8-.8-2 0-2.8L13.4 2.8c.8-.8 2-.8 2.8 0L21 7.6c.8.8.8 2 0 2.8L11.4 20" />
+          </svg>
+        </button>
+        <button class="dock-btn" data-tool="laser" title="Laser Pointer (L)" aria-label="Laser Pointer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <line x1="12" y1="2" x2="12" y2="5" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+            <line x1="2" y1="12" x2="5" y2="12" />
+            <line x1="19" y1="12" x2="22" y2="12" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <!-- Color Swatches -->
+      <div class="dock-group swatches" role="group" aria-label="Ink colors">
+        <button class="swatch active" data-color="#22d3ee" style="--swatch:#22d3ee" title="Cyan"></button>
+        <button class="swatch" data-color="#818cf8" style="--swatch:#818cf8" title="Indigo"></button>
+        <button class="swatch" data-color="#f472b6" style="--swatch:#f472b6" title="Pink"></button>
+        <button class="swatch" data-color="#34d399" style="--swatch:#34d399" title="Emerald"></button>
+        <button class="swatch" data-color="#fbbf24" style="--swatch:#fbbf24" title="Amber"></button>
+        <button class="swatch" data-color="#f8fafc" style="--swatch:#f8fafc" title="White"></button>
+        <button class="swatch" data-color="#0f172a" style="--swatch:#0f172a" title="Ink Black"></button>
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <!-- Brush Size & Toggles -->
+      <div class="dock-group size-group">
+        <span class="size-preview-wrap"><span id="size-dot" class="size-dot"></span></span>
+        <input id="brush-size" type="range" min="2" max="20" value="6" aria-label="Brush size" />
+      </div>
+
+      <button id="btn-glow" class="dock-toggle active" title="Toggle Neon Glow">Glow</button>
+      <button id="btn-autoshape" class="dock-toggle" title="Auto-snap shapes on release">Shapes</button>
+
+      <div class="dock-divider"></div>
+
+      <!-- History & Actions -->
+      <div class="dock-group">
+        <button id="btn-undo" class="dock-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+          </svg>
+        </button>
+        <button id="btn-redo" class="dock-btn" title="Redo (Ctrl+Y)" aria-label="Redo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 7v6h-6" /><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+          </svg>
+        </button>
+        <button id="btn-clear" class="dock-btn danger" title="Clear Canvas (C)" aria-label="Clear Canvas">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6" />
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+            <path d="M10 11v6" /><path d="M14 11v6" />
+          </svg>
+        </button>
+        <button id="btn-export" class="dock-btn" title="Export PNG (S)" aria-label="Export PNG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-card glass-panel">
+        <div class="modal-header">
+          <h3 id="settings-title">AirCanvas Settings</h3>
+          <button id="btn-close-settings" class="icon-btn" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <label class="field">
+            <span class="field-label">Stroke Smoothing <strong id="smoothing-val" class="mono">0.45</strong></span>
+            <input id="setting-smoothing" type="range" min="0.1" max="0.85" step="0.05" value="0.45" />
+            <span class="field-help">Higher = snappier response; lower = silkier curves from webcam tracking.</span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Webcam AR Opacity <strong id="cam-opacity-val" class="mono">45%</strong></span>
+            <input id="setting-cam-opacity" type="range" min="15" max="100" step="5" value="45" />
+            <span class="field-help">Blend intensity of the mirrored camera behind your digital ink.</span>
+          </label>
+
+          <label class="field toggle-field">
+            <span>
+              <strong>Show Hand Skeleton</strong>
+              <span class="field-help">Render 21 MediaPipe landmarks over the canvas</span>
+            </span>
+            <input id="setting-skeleton" type="checkbox" checked />
+          </label>
+
+          <label class="field">
+            <span class="field-label">Optional Gemini API Key (Enhanced AI)</span>
+            <input id="setting-gemini-key" type="password" class="text-input" placeholder="AIza... (stored only in this browser)" autocomplete="off" />
+            <span class="field-help">Leave blank to use free on-device Tesseract.js OCR + local math solver. Adding a key unlocks Gemini Vision handwriting &amp; math solving.</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-save-settings" class="btn-primary">Save Preferences</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application ES Modules -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>
